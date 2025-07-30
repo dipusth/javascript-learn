@@ -34,7 +34,9 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 // Fetch products api
-const productApi = "https://fakestoreapi.com/products";
+// const productApi = "http://localhost:3000/products";
+const productApi = "https://nodeserver-qidn.onrender.com/products";
+console.log("productApi", productApi);
 // Fetch users api
 const userApi = "https://fakestoreapi.com/users";
 // Fetch api function
@@ -112,9 +114,7 @@ formArea &&
     const description = formData.get("descriptions");
     const category = formData.get("category");
     const imageFile = formData.get("image");
-    const productListData = await fetchApi(productApi);
-    const productListDataRes = await productListData.json();
-
+    
     if (!title || !price || !description || !category) {
       alert("Please enter complete credentials");
       return;
@@ -124,63 +124,81 @@ formArea &&
       return;
     }
     formSubmit && formSubmit.classList.add("show");
+    const productListData = await fetchApi(productApi);
+    const productListDataRes = await productListData.json();
+    console.log("productListDataRes length on form", productListDataRes);
+    const checkLatestId = productListDataRes.reduce((acc, cur) =>{
+      const newId = acc.id > cur.id ? acc.id : cur.id
+      return newId
+    })
+          
+    console.log("id: String(Number(checkLatestId) + 1)", String(Number(checkLatestId)));
     let payLoadData = {
-      id: 0,
+      id: String(Number(checkLatestId) + 1),
       title: title,
       price: price,
       description: description,
       category: category,
       image: "https://fakestoreapi.com/img/71pWzhdJNwL._AC_UL640_QL65_ML3_.jpg",
     };
-    let responseData;
+    let updatedResponseData;
     if (currentEditId) {
+      console.log("updating currentEditId", currentEditId);
+      const updatePayLoadData = {
+        id: currentEditId,
+        title: title,
+        price: price,
+        description: description,
+        category: category,
+        image: "https://fakestoreapi.com/img/71pWzhdJNwL._AC_UL640_QL65_ML3_.jpg",
+      };
       const updateRes = await fetchApi(
         `${productApi}/${currentEditId}`,
         "PUT",
-        payLoadData
+        updatePayLoadData
       );
+      console.log("if currentEditId updateRes", updateRes);
       if (updateRes.ok) {
         alert("Product updated successfully");
       }
-      responseData = await updateRes.json();
+      updatedResponseData = await updateRes.json();
       currentEditId = null;
+      console.log("updatedResponseData after edit", updatedResponseData);
       // formSubmitText = "Add New Product";
     } else {
+      console.log("creating new product");
       const postRes = await fetchApi(productApi, "POST", payLoadData);
       if (postRes.ok) {
         alert("Product created successfully");
       }
-      responseData = await postRes.json();
+      updatedResponseData = await postRes.json();
+      console.log("updatedResponseData after post", updatedResponseData);
       // if(postRes.ok){
       //   alert('Product added successfully')
       // }
     }
     // Add rating manually
-    if (!responseData.rating) {
+    if (!updatedResponseData.rating) {
       const rating = {
         count: 24,
         rate: 4.5,
       };
-      responseData.rating = rating;
+      updatedResponseData.rating = rating;
     }
 
     // Re-fetch latest list or locally update
     const fetchProduct = await fetchApi(productApi);
     const fetchProductRes = await fetchProduct.json();
-    const updatedData = currentEditId
-      ? fetchProductRes.map((p) =>
-          p.id === responseData.id ? responseData : p
-        )
-      : [responseData, ...fetchProductRes];
-    // let newData = [responseData, ...productListDataRes]
+    console.log("fetchProductRes", fetchProductRes);
 
-    setTimeout(() => {
+
+ setTimeout(() => {
       const para = document.createElement("p");
       para.innerText = "Your form has been submitted successfully";
       para.style.color = "green";
       submitResponse.appendChild(para);
       formSubmit && formSubmit.classList.remove("show");
-      tableListFunc(productApi, updatedData);
+      tableListFunc(productApi, fetchProductRes);
       setTimeout(() => {
         para.remove();
         addNewFormModal.classList.add("hidden");
@@ -209,22 +227,19 @@ tableListFunc(productApi);
 
 function renderTable(productList) {
   console.log("productList on render table", productList);
-  const tableListItem = productList
+  const sortedProductList = productList.sort((a, b) =>b.id -a.id)
+  console.log("sortedProductList", sortedProductList);
+  const tableListItem = sortedProductList
     .map((item, i) => {
       return `
       <tr>
-        <td>${i + 1} </td>
-      
-        <td>${toTitleCase(item.title)}</td>
+        <td>${item.id} </td>
+
+        <td className="truncate max-w-[200px]">${toTitleCase(item.title)}</td>
         <td><img src=${item.image} alt=${item.category} /></td>
         <td>${item.category}</td>
         <td class='truncate max-w-[350px]'>${item.description}</td>
         <td><b>$${item.price}</b></td>
-        <td class='views icon-xs text-slate-400'><i class="fa-solid fa-eye mr-1"></i>${
-          item.rating.count
-        } <div class='border rounded-md inline-block p-1 ml-1'>${
-        item.rating.rate
-      }<i class="fa-solid fa-star text-orange-500 ml-1"></i></div></td>
         <td>
           <div class="relative">
             <button class="dropdown-option" onClick='actionMenu(this)'>
@@ -264,6 +279,7 @@ function toTitleCase(str) {
 
 // Dialogue box modal function
 function openModal(id, item) {
+  console.log('open dialogue box id', id, item);
   const wrapper = document.createElement("div");
   let dialogueWrapper = `
   <div id="dialogModal"class="modal fixed inset-0 flex items-center justify-center bg-black bg-opacity-50" >
@@ -352,6 +368,7 @@ function openModal(id, item) {
 }
 // Delete list after clicking remove on dialog
 async function removeData(id) {
+  console.log("removeData called with id:", id);
   const dialogModal = document.getElementById("dialogModal");
   if (!id) {
     console.log("canceled");
@@ -367,17 +384,20 @@ async function removeData(id) {
     if (!fetchProductRes.ok) {
       throw new Error(`Failed to delete product with ID: ${id}`);
     }
+    const responseData = await fetchApi(productApi);
+    const responseDataRes = await responseData.json();
+    console.log("responseData after delete", responseDataRes);
+    // Remove item from the local list
+    let localProductList = responseDataRes.filter((product) => product.id !== id);
+    console.log("localProductList after filter", localProductList);
+    // Re-render table with updated data
+    tableListFunc(null, localProductList);
+    dialogModal.remove();
   } catch (err) {
     console.error(err.message);
     alert(err.message);
   }
-  // Remove item from the local list
-  let localProductList = localDataRes.filter((product) => product.id !== id);
-  console.log("localProductList after filter", localProductList);
-  // Re-render table with updated data
-  localDataRes = localProductList;
-  tableListFunc(null, localProductList);
-  dialogModal.remove();
+  
 }
 
 async function updateProduct(id, data) {
