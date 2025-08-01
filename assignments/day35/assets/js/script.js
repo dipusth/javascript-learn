@@ -34,8 +34,8 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 // Fetch products api
-// const productApi = "http://localhost:3000/products";
-const productApi = "https://nodeserver-qidn.onrender.com/products";
+const productApi = "http://localhost:3000/products";
+// const productApi = "https://nodeserver-qidn.onrender.com/products";
 console.log("productApi", productApi);
 // Fetch users api
 const userApi = "https://fakestoreapi.com/users";
@@ -43,25 +43,28 @@ const userApi = "https://fakestoreapi.com/users";
 async function fetchApi(api, method = "GET", data = null, headers = {}) {
   try {
     const options = {
-      method: method,
+      method,
       headers: {
-        "Content-Type": "application/json",
+        ...(data instanceof FormData ? {} : { "Content-Type": "application/json" }),
         ...headers,
       },
-      ...(data && method !== "GET" ? { body: JSON.stringify(data) } : {}),
+      ...(data && method !== "GET"
+        ? {
+            body: data instanceof FormData ? data : JSON.stringify(data),
+          }
+        : {}),
     };
     const response = await fetch(api, options);
     if (!response.ok) {
-      throw new Error(`HTTP eror! status: ${response.status}`);
+      throw new Error(`HTTP error! status: ${response.status}`);
     }
-    // const result = await response.json();
-
     return response;
   } catch (error) {
     console.error("Fetch Error:", error);
     throw error;
   }
 }
+
 
 // form submit
 
@@ -77,6 +80,7 @@ const btnAddNew = document.querySelector("#btnAddNew");
 const addNewFormModal = document.querySelector("#addNewFormModal");
 const btnCloseNew = document.querySelector("#btnCloseNew");
 const formArea = document.querySelector(".form-area");
+const imageInput = document.querySelector("#image");
 btnAddNew.addEventListener("click", function () {
   addNewFormModal.classList.remove("hidden");
   formArea.reset();
@@ -104,16 +108,33 @@ function actionMenu(clickedAction) {
   clickedAction.classList.toggle("active");
 }
 let currentEditId = null; // track if we're editing an existing product
+
+imageInput.addEventListener("change", () => {
+  const file = imageInput.files[0]; // Gets the first selected file
+  console.log("Selected file:", file);
+});
 formArea &&
   formArea.addEventListener("submit", async function (event) {
     event.preventDefault();
     const form = event.target;
     const formData = new FormData(form);
+    const updateFormData = new FormData();
     const title = formData.get("title");
     const price = formData.get("price");
-    const description = formData.get("descriptions");
+    const description = formData.get("description");
     const category = formData.get("category");
     const imageFile = formData.get("image");
+    console.log('updateFormData before', updateFormData)
+    updateFormData.append("title", title);
+    updateFormData.append("price", price);
+    updateFormData.append("description", description);
+    updateFormData.append("category", category);
+    if (imageFile && imageFile.size) {
+      updateFormData.append("image", imageFile);
+    }
+
+        console.log('updateFormData after', updateFormData)
+
     
     if (!title || !price || !description || !category) {
       alert("Please enter complete credentials");
@@ -127,20 +148,12 @@ formArea &&
     const productListData = await fetchApi(productApi);
     const productListDataRes = await productListData.json();
     console.log("productListDataRes length on form", productListDataRes);
-    const checkLatestId = productListDataRes.reduce((acc, cur) =>{
-      const newId = acc.id > cur.id ? acc.id : cur.id
-      return newId
-    })
+    const checkLatestId = productListDataRes.reduce((acc, cur) => Number(cur.id) > acc ? Number(cur.id) : acc, 0);
           
     console.log("id: String(Number(checkLatestId) + 1)", String(Number(checkLatestId)));
-    let payLoadData = {
-      id: String(Number(checkLatestId) + 1),
-      title: title,
-      price: price,
-      description: description,
-      category: category,
-      image: "https://fakestoreapi.com/img/71pWzhdJNwL._AC_UL640_QL65_ML3_.jpg",
-    };
+    // Generate new ID and add it
+    const newId = String(Number(checkLatestId) + 1);
+    formData.append("id", newId);
     let updatedResponseData;
     if (currentEditId) {
       console.log("updating currentEditId", currentEditId);
@@ -150,12 +163,12 @@ formArea &&
         price: price,
         description: description,
         category: category,
-        image: "https://fakestoreapi.com/img/71pWzhdJNwL._AC_UL640_QL65_ML3_.jpg",
+        image: imageFile,
       };
       const updateRes = await fetchApi(
         `${productApi}/${currentEditId}`,
         "PUT",
-        updatePayLoadData
+        updateFormData
       );
       console.log("if currentEditId updateRes", updateRes);
       if (updateRes.ok) {
@@ -167,7 +180,7 @@ formArea &&
       // formSubmitText = "Add New Product";
     } else {
       console.log("creating new product");
-      const postRes = await fetchApi(productApi, "POST", payLoadData);
+      const postRes = await fetchApi(productApi, "POST", formData);
       if (postRes.ok) {
         alert("Product created successfully");
       }
@@ -420,7 +433,7 @@ async function updateProduct(id, data) {
     let title = document.getElementsByName("title");
     let price = document.getElementsByName("price");
     let category = document.getElementsByName("category")[0];
-    let description = document.getElementsByName("descriptions");
+    let description = document.getElementsById("description");
 
     if (category) {
       Array.from(category.options).forEach((option) => {
