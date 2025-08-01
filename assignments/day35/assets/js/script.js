@@ -34,8 +34,8 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 // Fetch products api
-const productApi = "http://localhost:3000/products";
-// const productApi = "https://nodeserver-qidn.onrender.com/products";
+// const productApi = "http://localhost:3000/products";
+const productApi = "https://nodeserver-qidn.onrender.com/products";
 console.log("productApi", productApi);
 // Fetch users api
 const userApi = "https://fakestoreapi.com/users";
