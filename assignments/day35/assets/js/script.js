@@ -34,25 +34,24 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 // Fetch products api
-// const productApi = "http://localhost:3000/products";
-const productApi = "https://nodeserver-qidn.onrender.com/products";
+const productApi = "http://localhost:3000/products";
+// const productApi = "https://nodeserver-qidn.onrender.com/products";
 console.log("productApi", productApi);
 // Fetch users api
 const userApi = "https://fakestoreapi.com/users";
 // Fetch api function
 async function fetchApi(api, method = "GET", data = null, headers = {}) {
   try {
+    // Handle FormData vs JSON
+    const isFormData = data instanceof FormData;
+    const body = isFormData ? data : data ? JSON.stringify(data) : undefined;
     const options = {
       method,
       headers: {
-        ...(data instanceof FormData ? {} : { "Content-Type": "application/json" }),
+        ...(!isFormData && { "Content-Type": "application/json" }),
         ...headers,
       },
-      ...(data && method !== "GET"
-        ? {
-            body: data instanceof FormData ? data : JSON.stringify(data),
-          }
-        : {}),
+      ...(body && { body }),
     };
     const response = await fetch(api, options);
     if (!response.ok) {
@@ -64,7 +63,6 @@ async function fetchApi(api, method = "GET", data = null, headers = {}) {
     throw error;
   }
 }
-
 
 // form submit
 
@@ -118,25 +116,15 @@ formArea &&
     event.preventDefault();
     const form = event.target;
     const formData = new FormData(form);
-    const updateFormData = new FormData();
+    const isEdit = !!currentEditId;
+
+    // Basic validation
     const title = formData.get("title");
     const price = formData.get("price");
-    const description = formData.get("description");
+    const messages = formData.get("messages");
     const category = formData.get("category");
-    const imageFile = formData.get("image");
-    console.log('updateFormData before', updateFormData)
-    updateFormData.append("title", title);
-    updateFormData.append("price", price);
-    updateFormData.append("description", description);
-    updateFormData.append("category", category);
-    if (imageFile && imageFile.size) {
-      updateFormData.append("image", imageFile);
-    }
 
-        console.log('updateFormData after', updateFormData)
-
-    
-    if (!title || !price || !description || !category) {
+    if (!title || !price || !messages || !category) {
       alert("Please enter complete credentials");
       return;
     }
@@ -144,83 +132,70 @@ formArea &&
       alert("Please enter valid price");
       return;
     }
+
     formSubmit && formSubmit.classList.add("show");
-    const productListData = await fetchApi(productApi);
-    const productListDataRes = await productListData.json();
-    console.log("productListDataRes length on form", productListDataRes);
-    const checkLatestId = productListDataRes.reduce((acc, cur) => Number(cur.id) > acc ? Number(cur.id) : acc, 0);
-          
-    console.log("id: String(Number(checkLatestId) + 1)", String(Number(checkLatestId)));
-    // Generate new ID and add it
-    const newId = String(Number(checkLatestId) + 1);
-    formData.append("id", newId);
-    let updatedResponseData;
-    if (currentEditId) {
-      console.log("updating currentEditId", currentEditId);
-      const updatePayLoadData = {
-        id: currentEditId,
-        title: title,
-        price: price,
-        description: description,
-        category: category,
-        image: imageFile,
-      };
-      const updateRes = await fetchApi(
-        `${productApi}/${currentEditId}`,
-        "PUT",
-        updateFormData
-      );
-      console.log("if currentEditId updateRes", updateRes);
-      if (updateRes.ok) {
-        alert("Product updated successfully");
+
+    try {
+      let response;
+      let apiUrl = productApi;
+
+      if (isEdit) {
+        apiUrl = `${productApi}/${currentEditId}`;
+        // For edits, include the existing image URL if no new image was selected
+        if (!formData.get("image").size && form.dataset.currentImage) {
+          formData.append("existingImage", form.dataset.currentImage);
+        }
+
+        response = await fetchApi(apiUrl, "PUT", formData);
+      } else {
+        // Generate new ID for new products
+        const productListData = await fetchApi(productApi);
+        const productListDataRes = await productListData.json();
+        const checkLatestId = productListDataRes.reduce(
+          (acc, cur) => (Number(cur.id) > acc ? Number(cur.id) : acc),
+          0
+        );
+        const newId = String(Number(checkLatestId) + 1);
+        formData.append("id", newId);
+
+        response = await fetchApi(apiUrl, "POST", formData);
       }
-      updatedResponseData = await updateRes.json();
-      currentEditId = null;
-      console.log("updatedResponseData after edit", updatedResponseData);
-      // formSubmitText = "Add New Product";
-    } else {
-      console.log("creating new product");
-      const postRes = await fetchApi(productApi, "POST", formData);
-      if (postRes.ok) {
-        alert("Product created successfully");
-      }
-      updatedResponseData = await postRes.json();
-      console.log("updatedResponseData after post", updatedResponseData);
-      // if(postRes.ok){
-      //   alert('Product added successfully')
-      // }
-    }
-    // Add rating manually
-    if (!updatedResponseData.rating) {
-      const rating = {
-        count: 24,
-        rate: 4.5,
-      };
-      updatedResponseData.rating = rating;
-    }
 
-    // Re-fetch latest list or locally update
-    const fetchProduct = await fetchApi(productApi);
-    const fetchProductRes = await fetchProduct.json();
-    console.log("fetchProductRes", fetchProductRes);
+      if (!response.ok) throw new Error(response.statusText);
 
+      const result = await response.json();
 
- setTimeout(() => {
+      // Show success message
       const para = document.createElement("p");
-      para.innerText = "Your form has been submitted successfully";
+      para.innerText = `Product ${isEdit ? "updated" : "created"} successfully`;
       para.style.color = "green";
       submitResponse.appendChild(para);
-      formSubmit && formSubmit.classList.remove("show");
+
+      // Refresh the product list
+      const fetchProduct = await fetchApi(productApi);
+      const fetchProductRes = await fetchProduct.json();
       tableListFunc(productApi, fetchProductRes);
+
+      // Reset form and close modal
       setTimeout(() => {
+        form.reset();
+        currentEditId = null;
+        formSubmitText.innerText = "Add New Product";
+        formHeaderTitle.innerText = "Add New Product";
         para.remove();
         addNewFormModal.classList.add("hidden");
       }, 600);
-
-      form.reset();
-    }, 500);
+    } catch (error) {
+      console.error("Error:", error);
+      const para = document.createElement("p");
+      para.innerText = `Error: ${error.message}`;
+      para.style.color = "red";
+      submitResponse.appendChild(para);
+      setTimeout(() => para.remove(), 3000);
+    } finally {
+      formSubmit && formSubmit.classList.remove("show");
+    }
   });
-
 // Create table list function
 async function tableListFunc(api, newData) {
   console.log("newData in tableList func", newData);
@@ -240,18 +215,36 @@ tableListFunc(productApi);
 
 function renderTable(productList) {
   console.log("productList on render table", productList);
-  const sortedProductList = productList.sort((a, b) =>b.id -a.id)
+  const sortedProductList = productList.sort((a, b) => b.id - a.id);
   console.log("sortedProductList", sortedProductList);
   const tableListItem = sortedProductList
     .map((item, i) => {
+      // Ensure item.image is a string URL
+      // Extract image URL - handles multiple cases
+      let imageUrl = "";
+      if (typeof item.image === "string") {
+        // Case 1: Direct URL string
+        imageUrl = item.image;
+      } else if (item.image?.url) {
+        // Case 2: Object with url property
+        imageUrl = item.image.url;
+      } else if (item.image?.filename) {
+        // Case 3: Construct URL from filename
+        imageUrl = `/uploads/${item.image.filename}`;
+      }
+
+      // Verify we got a URL
+      if (!imageUrl) {
+        console.warn(`No valid image URL found for product ${item.id}`, item);
+      }
       return `
       <tr>
         <td>${item.id} </td>
 
         <td className="truncate max-w-[200px]">${toTitleCase(item.title)}</td>
-        <td><img src=${item.image} alt=${item.category} /></td>
+         <td><img src="${imageUrl}" alt="${item.category}" /></td>
         <td>${item.category}</td>
-        <td class='truncate max-w-[350px]'>${item.description}</td>
+        <td class='truncate max-w-[350px]'>${item.messages}</td>
         <td><b>$${item.price}</b></td>
         <td>
           <div class="relative">
@@ -292,13 +285,13 @@ function toTitleCase(str) {
 
 // Dialogue box modal function
 function openModal(id, item) {
-  console.log('open dialogue box id', id, item);
+  console.log("open dialogue box id", id, item);
   const wrapper = document.createElement("div");
   let dialogueWrapper = `
   <div id="dialogModal"class="modal fixed inset-0 flex items-center justify-center bg-black bg-opacity-50" >
   `;
   if (id) {
-    console.log('id passed on openModal', id)
+    console.log("id passed on openModal", id);
     let confirmModal = `
       <div class="bg-white p-10 rounded-lg shadow-lg w-[400px] relative border">
         <div class="text-center pb-3">
@@ -321,7 +314,7 @@ function openModal(id, item) {
     dialogueWrapper += confirmModal;
   }
   if (item) {
-    console.log('item passed on openModal', item)
+    console.log("item passed on openModal", item);
     let cardModal = `
         <div class="card max-w-[400px] min-w-[300px] flex flex-col p-5 rounded-lg justify-between">
           <div class="card-inner border-2 w-full item-center p-5 border-gray-300 rounded-[20px] overflow mb-4">
@@ -401,7 +394,9 @@ async function removeData(id) {
     const responseDataRes = await responseData.json();
     console.log("responseData after delete", responseDataRes);
     // Remove item from the local list
-    let localProductList = responseDataRes.filter((product) => product.id !== id);
+    let localProductList = responseDataRes.filter(
+      (product) => product.id !== id
+    );
     console.log("localProductList after filter", localProductList);
     // Re-render table with updated data
     tableListFunc(null, localProductList);
@@ -410,10 +405,10 @@ async function removeData(id) {
     console.error(err.message);
     alert(err.message);
   }
-  
 }
 
 async function updateProduct(id, data) {
+  console.log("updateProduct called with id:", id, "data:", data);
   currentEditId = id || (data && data.id) || null;
   let result = data;
   if (!result && id) {
@@ -424,31 +419,28 @@ async function updateProduct(id, data) {
   updatingForm(result);
   // Method to Update form elemet
   function updatingForm(result) {
-    if (!result) {
-      return;
-    }
+    if (!result) return;
+    console.log("updatingForm called with result:", result);
     formSubmitText.innerText = "Update";
     formHeaderTitle.innerText = "Update Form";
     addNewFormModal.classList.remove("hidden");
-    let title = document.getElementsByName("title");
-    let price = document.getElementsByName("price");
-    let category = document.getElementsByName("category")[0];
-    let description = document.getElementsById("description");
+    // Set form values
+    document.getElementsByName("title")[0].value = result.title;
+    document.getElementsByName("price")[0].value = result.price;
+    document.getElementById("messages").value = result.messages;
 
-    if (category) {
-      Array.from(category.options).forEach((option) => {
-        const selectedOption =
-          option.text.toLowerCase() === result.category.toLowerCase();
-        if (selectedOption) {
-          option.selected = true;
-          return;
-        } else console.log("selected false", option);
+    // Set category select
+    const categorySelect = document.getElementsByName("category")[0];
+    if (categorySelect) {
+      Array.from(categorySelect.options).forEach((option) => {
+        option.selected =
+          option.value.toLowerCase() === result.category.toLowerCase();
       });
     }
 
-    title[0].value = result.title;
-    price[0].value = result.price;
-    description[0].value = result.description;
-    category[0].value = result.category;
+    // Store current image URL in a data attribute
+    if (result.image) {
+      formArea.dataset.currentImage = result.image;
+    }
   }
 }
